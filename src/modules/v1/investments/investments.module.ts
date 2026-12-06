@@ -6,8 +6,5 @@ import { WalletModule } from "./wallet/wallet.module";
 
 @Module({
   imports: [TopicsModule, SnapshotsModule, TransactionsModule, WalletModule],
-  controllers: [],
-  providers: [],
-  exports: [],
 })
 export class InvestmentsModule {}

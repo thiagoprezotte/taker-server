@@ -30,7 +30,7 @@ export class AuthService {
   }): Promise<void> {
     const user = await this.usersService.searchByEmail({ email });
     if (!!user) throw new BadRequestException("User already exists");
-    await this.usersService.upsert({ email, name });
+    await this.usersService.create({ email, name });
     await this.userPoolClient.signUp({ email, password, name });
   }
 

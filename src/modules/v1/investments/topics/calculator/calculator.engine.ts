@@ -20,24 +20,34 @@ export interface MonthlySummary {
     endValue: number
     balance: number
     result: number
+    accumulatedResult: number
     capitalDays: number
     performance: Performance
     movements: TopicMovement[]
+}
+
+export interface EvolutionPoint {
+    date: string
+    value: number
+    movement: number | null
 }
 
 export interface Summary {
     currentValue: number | null
     currentAmount: number | null
     mostRecentDate: string | null
+    deposits: number
+    withdrawals: number
+    result: number | null
     totalDays: number
-    balance: number
-    result: number
     capitalDays: number
     performance: Performance
     months: MonthlySummary[]
+    evolution: EvolutionPoint[]
+    calendar: CalendarMonth[]
 }
 
-export interface Period {
+interface Period {
     from: string
     to: string
 }
@@ -56,7 +66,7 @@ export interface WalletCashFlow {
     movements: number
 }
 
-export interface WalletCalendarMonth {
+export interface CalendarMonth {
     month: string
     result: number
     movements: number
@@ -92,6 +102,7 @@ export interface WalletSlice {
     capitalDays: number
     performance: Performance
     months: MonthlySummary[]
+    evolution: EvolutionPoint[]
     cashFlow: WalletCashFlow[]
 }
 
@@ -104,7 +115,7 @@ export interface Wallet extends WalletSlice {
     segments: WalletSegment[]
     positions: WalletPosition[]
     movements: WalletMovement[]
-    calendar: WalletCalendarMonth[]
+    calendar: CalendarMonth[]
 }
 
 interface Window {
@@ -124,7 +135,6 @@ interface Measurement extends Window {
 
 interface Aggregate {
     totalDays: number
-    balance: number
     result: number
     capitalDays: number
     performance: Performance
@@ -147,9 +157,11 @@ export class Calculator {
     private static readonly DAYS_IN_MONTH = 30
     private static readonly DAYS_IN_YEAR = 365
     private static readonly MILLISECONDS_IN_DAY = 1000 * 60 * 60 * 24
+    private static readonly OPEN_START = "0000-01"
+    private static readonly OPEN_END = "9999-12"
 
-    private round(value: number, digits: number = 2): number {
-        return Number(value.toFixed(digits))
+    private round(value: number): number {
+        return Number(value.toFixed(2))
     }
 
     private daysBetween({ fromDate, toDate }: { fromDate: string, toDate: string }): number {
@@ -186,6 +198,15 @@ export class Calculator {
         }
 
         return months
+    }
+
+    private periodOf({ from, to }: { from?: string, to?: string }): Period | null {
+        if (!from && !to) return null;
+
+        const start = from ?? Calculator.OPEN_START
+        const end = to ?? Calculator.OPEN_END
+
+        return start <= end ? { from: start, to: end } : { from: end, to: start }
     }
 
     private windowOf({ month, openingDate, closingDate }: {
@@ -240,20 +261,17 @@ export class Calculator {
 
     private aggregate({ measurements }: { measurements: Measurement[] }): Aggregate {
         let totalDays = 0
-        let balance = 0
         let result = 0
         let capitalDays = 0
 
         measurements.forEach((measurement) => {
             totalDays += measurement.totalDays
-            balance += measurement.balance
             result += measurement.result
             capitalDays += measurement.capitalDays
         });
 
         return {
             totalDays,
-            balance,
             result,
             capitalDays,
             performance: this.performanceOf({ result, capitalDays }),
@@ -344,53 +362,133 @@ export class Calculator {
             .filter((measurement): measurement is Measurement => measurement !== null)
     }
 
-    private async read({ topic }: { topic: Topic }): Promise<TopicReading> {
-        const intervals = await topic.calculateTopicIntervals()
-
+    private read({ topic }: { topic: Topic }): TopicReading {
         return {
             topic,
-            valuation: await topic.fetchLatestValuation(),
-            movements: await topic.fetchMovements(),
-            measurements: this.measureMonths({ intervals }),
+            valuation: topic.latestValuation(),
+            movements: topic.movements(),
+            measurements: this.measureMonths({ intervals: topic.calculateTopicIntervals() }),
         }
     }
 
-    private toMonthlySummary({ measurement }: { measurement: Measurement }): MonthlySummary {
-        return {
-            startDate: measurement.startDate,
-            endDate: measurement.endDate,
-            totalDays: measurement.totalDays,
-            startValue: this.round(measurement.startValue),
-            endValue: this.round(measurement.endValue),
-            balance: this.round(measurement.balance),
-            result: this.round(measurement.result),
-            capitalDays: this.round(measurement.capitalDays),
-            performance: this.performanceOf({
-                result: measurement.result,
-                capitalDays: measurement.capitalDays
-            }),
-            movements: measurement.movements,
-        }
+    private toMonthlySummaries({ measurements }: { measurements: Measurement[] }): MonthlySummary[] {
+        let accumulatedResult = 0
+
+        return measurements.map((measurement) => {
+            const result = this.round(measurement.result)
+            accumulatedResult += result
+
+            return {
+                startDate: measurement.startDate,
+                endDate: measurement.endDate,
+                totalDays: measurement.totalDays,
+                startValue: this.round(measurement.startValue),
+                endValue: this.round(measurement.endValue),
+                balance: this.round(measurement.balance),
+                result,
+                accumulatedResult: this.round(accumulatedResult),
+                capitalDays: this.round(measurement.capitalDays),
+                performance: this.performanceOf({
+                    result: measurement.result,
+                    capitalDays: measurement.capitalDays
+                }),
+                movements: measurement.movements,
+            }
+        })
     }
 
-    private toSummary({ reading }: { reading: TopicReading }): Summary {
-        const aggregate = this.aggregate({ measurements: reading.measurements })
+    private evolutionOf({ months }: { months: MonthlySummary[] }): EvolutionPoint[] {
+        if (months.length === 0) return [];
+
+        const [firstMonth] = months
+        const evolution: EvolutionPoint[] = [
+            { date: firstMonth.startDate, value: firstMonth.startValue, movement: null }
+        ]
+
+        let investedCapital = firstMonth.startValue
+        let accumulatedResult = 0
+
+        months.forEach((month) => {
+            const monthCapitalDays = this.capitalDaysOf({
+                startDate: month.startDate,
+                endDate: month.endDate,
+                startValue: month.startValue,
+                movements: month.movements
+            })
+
+            let capital = investedCapital
+            month.movements.forEach((movement, index) => {
+                const elapsedCapitalDays = this.capitalDaysOf({
+                    startDate: month.startDate,
+                    endDate: movement.date,
+                    startValue: month.startValue,
+                    movements: month.movements.slice(0, index)
+                })
+                const accruedResult = monthCapitalDays > 0
+                    ? month.result * elapsedCapitalDays / monthCapitalDays
+                    : 0
+
+                evolution.push({
+                    date: movement.date,
+                    value: capital + (accumulatedResult + accruedResult),
+                    movement: movement.value
+                })
+                capital += movement.value
+            })
+
+            investedCapital += month.balance
+            accumulatedResult += month.result
+            evolution.push({ date: month.endDate, value: month.endValue, movement: null })
+        })
+
+        return evolution
+    }
+
+    private latestValuationIn({ topic, period }: { topic: Topic, period: Period }): TopicValuation | null {
+        const valuations = topic.valuationHistory().filter((valuation) => this.inPeriod({
+            month: this.monthOf({ date: valuation.date }),
+            period
+        }))
+
+        return valuations[valuations.length - 1] ?? null
+    }
+
+    private topicResultOf({ valuation, tally, aggregate, period }: {
+        valuation: TopicValuation | null,
+        tally: Tally,
+        aggregate: Aggregate,
+        period: Period | null
+    }): number | null {
+        if (period !== null) return this.round(aggregate.result);
+        if (valuation === null) return null;
+
+        return this.round(valuation.value - (tally.deposits - tally.withdrawals))
+    }
+
+    summarize({ topic, from, to }: { topic: Topic, from?: string, to?: string }): Summary {
+        const period = this.periodOf({ from, to })
+        const history = this.read({ topic })
+        const reading = this.scopeReading({ reading: history, period })
+
+        const months = this.toMonthlySummaries({ measurements: reading.measurements })
+        const aggregate = this.aggregate({ measurements: period === null ? reading.measurements : months })
+        const valuation = period === null ? reading.valuation : this.latestValuationIn({ topic, period })
+        const tally = this.tallyMovements({ movements: reading.movements })
 
         return {
-            currentValue: reading.valuation?.value ?? null,
-            currentAmount: reading.valuation?.amount ?? null,
-            mostRecentDate: reading.valuation?.date ?? null,
+            currentValue: valuation?.value ?? null,
+            currentAmount: valuation?.amount ?? null,
+            mostRecentDate: valuation?.date ?? null,
+            deposits: this.round(tally.deposits),
+            withdrawals: this.round(tally.withdrawals),
+            result: this.topicResultOf({ valuation, tally, aggregate, period }),
             totalDays: aggregate.totalDays,
-            balance: this.round(aggregate.balance),
-            result: this.round(aggregate.result),
             capitalDays: this.round(aggregate.capitalDays),
             performance: aggregate.performance,
-            months: reading.measurements.map((measurement) => this.toMonthlySummary({ measurement })),
+            months,
+            evolution: this.evolutionOf({ months }),
+            calendar: this.buildCalendar({ measurements: history.measurements, readings: [history] }),
         }
-    }
-
-    async summarize({ topic }: { topic: Topic }): Promise<Summary> {
-        return this.toSummary({ reading: await this.read({ topic }) })
     }
 
     private tallyMovements({ movements }: { movements: TopicMovement[] }): Tally {
@@ -562,14 +660,14 @@ export class Calculator {
     private buildCalendar({ measurements, readings }: {
         measurements: Measurement[],
         readings: TopicReading[]
-    }): WalletCalendarMonth[] {
-        const calendar = new Map<string, WalletCalendarMonth>()
+    }): CalendarMonth[] {
+        const calendar = new Map<string, CalendarMonth>()
 
-        const entryOf = (month: string): WalletCalendarMonth => {
+        const entryOf = (month: string): CalendarMonth => {
             const existing = calendar.get(month)
             if (existing !== undefined) return existing;
 
-            const created: WalletCalendarMonth = {
+            const created: CalendarMonth = {
                 month,
                 result: 0,
                 movements: 0,
@@ -598,6 +696,7 @@ export class Calculator {
     }): WalletSlice {
         const measurements = this.consolidateMeasurements({ readings })
         const aggregate = this.aggregate({ measurements })
+        const months = this.toMonthlySummaries({ measurements })
 
         const movements = readings.flatMap((reading) => reading.movements)
         const { deposits, withdrawals } = this.tallyMovements({ movements })
@@ -625,7 +724,8 @@ export class Calculator {
             totalDays: aggregate.totalDays,
             capitalDays: this.round(aggregate.capitalDays),
             performance: aggregate.performance,
-            months: measurements.map((measurement) => this.toMonthlySummary({ measurement })),
+            months,
+            evolution: this.evolutionOf({ months }),
             cashFlow: this.summarizeCashFlow({ movements }),
         }
     }
@@ -695,12 +795,9 @@ export class Calculator {
             })
     }
 
-    async consolidate({ topics, period }: {
-        topics: Topic[],
-        period: Period | null
-    }): Promise<Wallet> {
-        const history: TopicReading[] = []
-        for (const topic of topics) history.push(await this.read({ topic }))
+    consolidate({ topics, from, to }: { topics: Topic[], from?: string, to?: string }): Wallet {
+        const period = this.periodOf({ from, to })
+        const history = topics.map((topic) => this.read({ topic }))
 
         const calendar = this.buildCalendar({
             measurements: this.consolidateMeasurements({ readings: history }),

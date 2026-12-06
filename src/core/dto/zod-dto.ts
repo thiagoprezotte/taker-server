@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ApiResponseSchemaHost } from "@nestjs/swagger";
 
 export interface ZodDto<T extends z.ZodType = z.ZodType> {
   new (): z.infer<T>;
@@ -21,4 +22,8 @@ export function createZodDto<T extends z.ZodType>(schema: T): ZodDto<T> {
   }
 
   return ZodDtoClass as unknown as ZodDto<T>;
+}
+
+export function toOpenApiSchema(schema: z.ZodType): ApiResponseSchemaHost["schema"] {
+  return z.toJSONSchema(schema, { target: "openapi-3.0" }) as ApiResponseSchemaHost["schema"];
 }
