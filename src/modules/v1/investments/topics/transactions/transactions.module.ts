@@ -7,6 +7,5 @@ import { TransactionsService } from "./transactions.service";
   imports: [TopicsModule],
   controllers: [TransactionsController],
   providers: [TransactionsService],
-  exports: [TransactionsService],
 })
 export class TransactionsModule {}

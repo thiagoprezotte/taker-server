@@ -1,10 +1,7 @@
 import { z } from "zod";
-import { createZodDto } from "../../../../core/dto/zod-dto";
+import { createZodDto, toOpenApiSchema } from "../../../../core/dto/zod-dto";
 import { TopicType } from "./topics.entity";
 import { TransactionType } from "./transactions/transactions.entity";
-
-const toOpenApiSchema = <T extends z.ZodType>(schema: T): any =>
-  z.toJSONSchema(schema, { target: "openapi-3.0" });
 
 const snapshotDtoSchema = z.object({
   id: z.string(),
@@ -48,7 +45,16 @@ const topicListItemDtoSchema = topicDtoSchema.extend({
   currentValue: z.number().nullable(),
 });
 
-const getTopicsResponse = z.array(topicListItemDtoSchema);
+const getTopicsQuery = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  pageSize: z.coerce.number().int().positive().max(100).default(20),
+});
+export class GetTopicsQueryDto extends createZodDto(getTopicsQuery) {}
+
+const getTopicsResponse = z.object({
+  topics: z.array(topicListItemDtoSchema),
+  total: z.number(),
+});
 export const getTopicsResponseSchema = toOpenApiSchema(getTopicsResponse);
 
 const postTopicsBody = z.object({
@@ -60,37 +66,35 @@ export class PostTopicsBodyDto extends createZodDto(postTopicsBody) {}
 export const postTopicsBodySchema = toOpenApiSchema(postTopicsBody);
 export const postTopicsResponseSchema = toOpenApiSchema(topicDtoSchema);
 
-const patchTopicsBody = z.object({
+const putTopicsBody = z.object({
   name: z.string().min(1).optional(),
   details: z.record(z.string(), z.any()).nullable().optional(),
 });
-export class PatchTopicsBodyDto extends createZodDto(patchTopicsBody) {}
-export const patchTopicsBodySchema = toOpenApiSchema(patchTopicsBody);
-export const patchTopicsResponseSchema = toOpenApiSchema(topicDtoSchema);
+export class PutTopicsBodyDto extends createZodDto(putTopicsBody) {}
+export const putTopicsBodySchema = toOpenApiSchema(putTopicsBody);
+export const putTopicsResponseSchema = toOpenApiSchema(topicDtoSchema);
 
-const patchTopicsByIdParams = z.object({
+const putTopicsByIdParams = z.object({
   id: z.string(),
 });
-export class PatchTopicsByIdParamsDto extends createZodDto(
-  patchTopicsByIdParams
-) {}
+export class PutTopicsByIdParamsDto extends createZodDto(putTopicsByIdParams) {}
 
 const getTopicsByIdParams = z.object({
   id: z.string(),
 });
 export class GetTopicsByIdParamsDto extends createZodDto(getTopicsByIdParams) {}
 
-const performanceDtoSchema = z.object({
+export const performanceDtoSchema = z.object({
   monthly: z.number(),
   yearly: z.number(),
 });
 
-const movementDtoSchema = z.object({
+export const movementDtoSchema = z.object({
   date: z.string(),
   value: z.number(),
 });
 
-const monthlySummaryDtoSchema = z.object({
+export const monthlySummaryDtoSchema = z.object({
   startDate: z.string(),
   endDate: z.string(),
   totalDays: z.number(),
@@ -98,30 +102,53 @@ const monthlySummaryDtoSchema = z.object({
   endValue: z.number(),
   balance: z.number(),
   result: z.number(),
+  accumulatedResult: z.number(),
   capitalDays: z.number(),
   performance: performanceDtoSchema,
   movements: z.array(movementDtoSchema),
+});
+
+export const evolutionPointDtoSchema = z.object({
+  date: z.string(),
+  value: z.number(),
+  movement: z.number().nullable(),
+});
+
+export const calendarMonthDtoSchema = z.object({
+  month: z.string(),
+  result: z.number(),
+  movements: z.number(),
+  measured: z.boolean(),
 });
 
 const summaryDtoSchema = z.object({
   currentValue: z.number().nullable(),
   currentAmount: z.number().nullable(),
   mostRecentDate: z.string().nullable(),
+  deposits: z.number(),
+  withdrawals: z.number(),
+  result: z.number().nullable(),
   totalDays: z.number(),
-  balance: z.number(),
-  result: z.number(),
   capitalDays: z.number(),
   performance: performanceDtoSchema,
   months: z.array(monthlySummaryDtoSchema),
+  evolution: z.array(evolutionPointDtoSchema),
+  calendar: z.array(calendarMonthDtoSchema),
 });
-
-export class GetTopicSummariesByIdResponseDto extends createZodDto(summaryDtoSchema) {}
 export const getTopicSummariesByIdResponseSchema = toOpenApiSchema(summaryDtoSchema);
 
 const getTopicSummariesByIdParams = z.object({
   id: z.string(),
 });
 export class GetTopicSummariesByIdParamsDto extends createZodDto(getTopicSummariesByIdParams) {}
+
+const monthKey = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Expected YYYY-MM");
+
+export const periodQuery = z.object({
+  from: monthKey.optional(),
+  to: monthKey.optional(),
+});
+export class GetTopicSummariesByIdQueryDto extends createZodDto(periodQuery) {}
 
 const deleteTopicsByIdParams = z.object({
   id: z.string(),

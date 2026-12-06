@@ -7,6 +7,5 @@ import { SnapshotsService } from "./snapshots.service";
   imports: [TopicsModule],
   controllers: [SnapshotsController],
   providers: [SnapshotsService],
-  exports: [SnapshotsService],
 })
 export class SnapshotsModule {}

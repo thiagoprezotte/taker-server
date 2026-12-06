@@ -7,6 +7,5 @@ import { WalletService } from "./wallet.service";
   imports: [TopicsModule],
   controllers: [WalletController],
   providers: [WalletService],
-  exports: [WalletService],
 })
 export class WalletModule {}

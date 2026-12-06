@@ -1,9 +1,6 @@
 import { z } from "zod";
-import { createZodDto } from "../../../core/dto/zod-dto";
+import { createZodDto, toOpenApiSchema } from "../../../core/dto/zod-dto";
 import { AuthMethodsOptions } from "../../../core/types/auth.types";
-
-const toOpenApiSchema = <T extends z.ZodType>(schema: T): any =>
-  z.toJSONSchema(schema, { target: "openapi-3.0" });
 
 const authUserDtoSchema = z.object({
   authMethod: z.enum(AuthMethodsOptions),

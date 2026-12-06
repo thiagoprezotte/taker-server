@@ -1,8 +1,5 @@
 import { z } from "zod";
-import { createZodDto } from "../../../../../core/dto/zod-dto";
-
-const toOpenApiSchema = <T extends z.ZodType>(schema: T): any =>
-  z.toJSONSchema(schema, { target: "openapi-3.0" });
+import { createZodDto, toOpenApiSchema } from "../../../../../core/dto/zod-dto";
 
 const snapshotDtoSchema = z.object({
   id: z.string(),

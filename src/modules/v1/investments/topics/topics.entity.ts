@@ -75,37 +75,19 @@ export class Topic {
   details: Record<string, any> | null;
 
   @OneToMany(() => Snapshot, (snapshot) => snapshot.topic)
-  snapshots?: Snapshot[];
+  snapshots: Snapshot[];
 
   @OneToMany(() => Transaction, (transaction) => transaction.topic)
-  transactions?: Transaction[];
+  transactions: Transaction[];
 
-  private sortAscendent<T extends (Snapshot | Transaction)>(registries: T[]): T[] {
-    return registries.sort((a, b) => {
+  private inChronologicalOrder<T extends (Snapshot | Transaction)>(records: T[]): T[] {
+    return [...records].sort((a, b) => {
       if (new Date(a.date).getTime() > new Date(b.date).getTime()) return 1;
       if (new Date(a.date).getTime() < new Date(b.date).getTime()) return -1;
       if (new Date(a.createdAt).getTime() > new Date(b.createdAt).getTime()) return 1;
       if (new Date(a.createdAt).getTime() < new Date(b.createdAt).getTime()) return -1;
       return 0;
     })
-  }
-
-  private async fetchSnapshots(): Promise<Snapshot[]> {
-    if (this.snapshots === undefined) {
-      this.snapshots = await this.snapshotRepository.find({
-        where: { topicId: this.id },
-      });
-    }
-    return this.sortAscendent(this.snapshots);
-  }
-
-  private async fetchTransactions(): Promise<Transaction[]> {
-    if (this.transactions === undefined) {
-      this.transactions = await this.transactionRepository.find({
-        where: { topicId: this.id },
-      });
-    }
-    return this.sortAscendent(this.transactions);
   }
 
   private calculateDaysBetween(fromDate: string, toDate: string): number {
@@ -133,15 +115,11 @@ export class Topic {
     };
   }
 
-  private async fetchValuationPoints(): Promise<TopicValuation[]> {
-    const snapshots = await this.fetchSnapshots();
-    const movements = await this.fetchMovements();
-
-    const movementDates = new Set(movements.map((movement) => movement.date));
+  private valuationPoints(): TopicValuation[] {
+    const movementDates = new Set(this.movements().map((movement) => movement.date));
     const points = new Map<string, TopicValuation>();
 
-    for (const snapshot of snapshots) {
-      const valuation = this.toValuation(snapshot);
+    for (const valuation of this.valuationHistory()) {
       if (movementDates.has(valuation.date)) continue;
 
       points.set(valuation.date, valuation);
@@ -185,11 +163,11 @@ export class Topic {
     };
   }
 
-  async calculateTopicIntervals(): Promise<TopicInterval[]> {
-    const valuations = await this.fetchValuationPoints();
+  calculateTopicIntervals(): TopicInterval[] {
+    const valuations = this.valuationPoints();
     if (valuations.length === 0) return [];
 
-    const movements = await this.fetchMovements();
+    const movements = this.movements();
 
     const intervals: TopicInterval[] = [];
     let start = this.openingOf({ valuations, movements });
@@ -204,43 +182,41 @@ export class Topic {
     return intervals;
   }
 
-  async fetchMovements(): Promise<TopicMovement[]> {
-    const transactions = await this.fetchTransactions();
-    return transactions.map((transaction) => this.toMovement(transaction));
+  movements(): TopicMovement[] {
+    return this.inChronologicalOrder(this.transactions).map((transaction) => this.toMovement(transaction));
   }
 
-  async fetchLatestValuation(): Promise<TopicValuation | null> {
-    const snapshot = await this.fetchLastSnapshot();
+  valuationHistory(): TopicValuation[] {
+    return this.inChronologicalOrder(this.snapshots).map((snapshot) => this.toValuation(snapshot));
+  }
+
+  latestValuation(): TopicValuation | null {
+    const snapshot = this.latestSnapshot();
     return snapshot === null ? null : this.toValuation(snapshot);
   }
 
-  private async fetchLastSnapshot(): Promise<Snapshot | null> {
-    if (this.snapshots === undefined) {
-      const lastSnapshot = await this.snapshotRepository.findOne({
-        where: { topicId: this.id },
-        order: { date: "DESC", createdAt: "DESC" },
-      });
-      return lastSnapshot;
-    }
+  private latestSnapshot(): Snapshot | null {
+    const snapshots = this.inChronologicalOrder(this.snapshots);
+    return snapshots[snapshots.length - 1] ?? null;
+  }
 
-    const orderedSnapshots = this.sortAscendent(this.snapshots);
-    return orderedSnapshots[orderedSnapshots.length - 1] ?? null;
+  private precedesLatestSnapshot({ date }: { date: string }): boolean {
+    const latestSnapshot = this.latestSnapshot();
+    return latestSnapshot !== null && this.calculateDaysBetween(latestSnapshot.date, date) < 0;
   }
 
   async createSnapshot({
     value,
     date,
   }: { value: number; date: string }): Promise<Snapshot> {
-    const lastSnapshot = await this.fetchLastSnapshot();
-
-    if (!!lastSnapshot && this.calculateDaysBetween(lastSnapshot.date, date) < 0)
+    if (this.precedesLatestSnapshot({ date }))
       throw new BadRequestException("You cannot create a snapshot before the most recent one. Remove it first!");
 
     const snapshot = this.snapshotRepository.create({
       topicId: this.id,
       date,
       value,
-      amount: lastSnapshot?.amount ?? null,
+      amount: this.latestSnapshot()?.amount ?? null,
     });
 
     return this.snapshotRepository.save(snapshot);
@@ -252,14 +228,12 @@ export class Topic {
     amount,
     date,
   }: { type: TransactionType; value: number; amount: number | null; date: string }): Promise<Transaction> {
-    const lastSnapshot = await this.fetchLastSnapshot();
-
-    if (!!lastSnapshot && this.calculateDaysBetween(lastSnapshot.date, date) < 0)
+    if (this.precedesLatestSnapshot({ date }))
       throw new BadRequestException("You cannot create a transaction before the most recent snapshot. Remove it first!");
 
     const transaction = this.transactionRepository.create({
       topicId: this.id,
-      type: type,
+      type,
       date,
       value,
       amount,
@@ -271,7 +245,7 @@ export class Topic {
 
     const transactionValuePerAmount = value / amount;
     const transactionAmount = transaction.type === TransactionType.DEPOSIT ? amount : -amount;
-    const currentAmount = (lastSnapshot?.amount ?? 0) + transactionAmount;
+    const currentAmount = (this.latestSnapshot()?.amount ?? 0) + transactionAmount;
 
     if (currentAmount < 0) throw new BadRequestException("Withdrawal amount exceeds current amount");
 
