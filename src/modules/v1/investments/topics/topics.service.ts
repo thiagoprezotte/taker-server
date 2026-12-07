@@ -1,10 +1,11 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { Topic, TopicType } from "./topics.entity";
 import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
+import { In, Repository } from "typeorm";
 import { Calculator, Summary } from "./calculator/calculator.engine";
+import { TransactionContext } from "../../../../services/database/transaction.context";
 
-type TopicListItem = Pick<Topic, "id" | "createdAt" | "updatedAt" | "deletedAt" | "userId" | "name" | "type" | "details"> & {
+type TopicListItem = Pick<Topic, "id" | "createdAt" | "updatedAt" | "deletedAt" | "userId" | "name" | "type" | "details" | "externalId"> & {
   currentValue: number | null
 }
 
@@ -94,5 +95,26 @@ export class TopicsService {
   async delete({ id, userId }: { id: string; userId: string }): Promise<void> {
     await this.find({ id, userId });
     await this.repository.softDelete({ id, userId });
+  }
+
+  synchronize({
+    userId,
+    externalIds,
+    valuations,
+  }: {
+    userId: string;
+    externalIds: string[];
+    valuations: { topicId: string; externalId: string; value: number; date: string }[];
+  }): Promise<void> {
+    return TransactionContext.run(async () => {
+      const repository = TransactionContext.getManager().getRepository(Topic);
+      await repository.update({ userId, externalId: In(externalIds) }, { externalId: null });
+
+      for (const { topicId, externalId, value, date } of valuations) {
+        const topic = await this.find({ id: topicId, userId });
+        await repository.update({ id: topic.id }, { externalId });
+        await topic.createSnapshot({ value, date });
+      }
+    });
   }
 }
