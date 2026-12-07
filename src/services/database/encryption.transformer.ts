@@ -3,7 +3,7 @@ import { ValueTransformer } from "typeorm";
 
 const ALGORITHM = "aes-256-gcm";
 
-const encryptionKey = (): Buffer => Buffer.from(process.env.DB_ENCRYPTION_KEY!, "base64");
+const encryptionKey = (): Buffer => Buffer.from(process.env.CREDENTIALS_ENCRYPTION_KEY!, "base64");
 
 export const encryptionTransformer: ValueTransformer = {
   to(plain: string): string {
