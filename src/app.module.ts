@@ -9,6 +9,7 @@ import { CloudModule } from "./services/cloud/cloud.module";
 import { AuthModule } from "./modules/v1/auth/auth.module";
 import { HealthModule } from "./modules/v1/health/health.module";
 import { InvestmentsModule } from "./modules/v1/investments/investments.module";
+import { PluggyModule } from "./modules/v1/pluggy/pluggy.module";
 import { UsersModule } from "./modules/v1/users/users.module";
 import { ZodValidationPipe } from "./core/pipes/zod-validation.pipe";
 import { MeGuard } from "./core/guards/me.guard";
@@ -22,6 +23,7 @@ import { MeGuard } from "./core/guards/me.guard";
     AuthModule,
     HealthModule,
     InvestmentsModule,
+    PluggyModule,
     UsersModule,
   ],
   providers: [

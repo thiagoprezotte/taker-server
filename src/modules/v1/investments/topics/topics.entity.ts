@@ -74,6 +74,9 @@ export class Topic {
   @Column({ type: "jsonb", nullable: true })
   details: Record<string, any> | null;
 
+  @Column({ name: "external_id", type: "varchar", nullable: true })
+  externalId: string | null;
+
   @OneToMany(() => Snapshot, (snapshot) => snapshot.topic)
   snapshots: Snapshot[];
 

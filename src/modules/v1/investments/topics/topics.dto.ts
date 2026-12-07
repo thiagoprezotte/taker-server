@@ -20,6 +20,7 @@ const topicDtoSchema = z.object({
   name: z.string(),
   type: z.enum(TopicType),
   details: z.record(z.string(), z.any()).nullable(),
+  externalId: z.string().nullable(),
 });
 
 const transactionDtoSchema = z.object({
